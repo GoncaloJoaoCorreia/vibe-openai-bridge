@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -61,6 +63,20 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conversationID := resolveConversationID(req)
+
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-r.Context().Done():
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := s.backend.CancelTurn(ctx, conversationID); err != nil {
+				log.Printf("server: cancel turn %s on disconnect: %v", conversationID, err)
+			}
+		case <-done:
+		}
+	}()
 
 	var content strings.Builder
 	var usage *acp.Usage

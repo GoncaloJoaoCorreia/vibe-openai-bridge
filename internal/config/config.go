@@ -66,6 +66,17 @@ func Load() (Config, error) {
 	}
 	cfg.SessionTTL = ttl
 
+	switch cfg.SessionMode {
+	case "default", "plan", "accept-edits", "auto-approve", "chat":
+	default:
+		return Config{}, fmt.Errorf("invalid BRIDGE_SESSION_MODE %q (want default, plan, accept-edits, auto-approve or chat)", cfg.SessionMode)
+	}
+	switch cfg.PermissionPolicy {
+	case "allow", "deny":
+	default:
+		return Config{}, fmt.Errorf("invalid BRIDGE_PERMISSION_POLICY %q (want allow or deny)", cfg.PermissionPolicy)
+	}
+
 	return cfg, nil
 }
 

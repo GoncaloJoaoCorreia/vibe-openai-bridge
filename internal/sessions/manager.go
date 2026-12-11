@@ -28,30 +28,42 @@ type Session struct {
 }
 
 type Manager struct {
-	acp       *acp.Client
-	statePath string
-	ttl       time.Duration
-	cwd       string
-	logf      func(format string, args ...any)
+	acp              *acp.Client
+	statePath        string
+	ttl              time.Duration
+	cwd              string
+	mode             string
+	permissionPolicy string
+	logf             func(format string, args ...any)
 
-	mu     sync.Mutex
-	convs  map[string]entry
-	dirty  bool
+	mu    sync.Mutex
+	convs map[string]entry
+	dirty bool
 }
 
-func NewManager(client *acp.Client, statePath string, ttl time.Duration, cwd string) (*Manager, error) {
+func NewManager(client *acp.Client, statePath string, ttl time.Duration, cwd, mode, permissionPolicy string) (*Manager, error) {
 	m := &Manager{
-		acp:       client,
-		statePath: statePath,
-		ttl:       ttl,
-		cwd:       cwd,
-		logf:      log.Printf,
-		convs:     map[string]entry{},
+		acp:              client,
+		statePath:        statePath,
+		ttl:              ttl,
+		cwd:              cwd,
+		mode:             mode,
+		permissionPolicy: permissionPolicy,
+		logf:             log.Printf,
+		convs:            map[string]entry{},
 	}
+	client.SetPermissionHandler(m.permissionOutcome)
 	if err := m.load(); err != nil {
 		return nil, err
 	}
 	return m, nil
+}
+
+func (m *Manager) permissionOutcome(req acp.PermissionRequest) acp.PermissionOutcome {
+	if m.permissionPolicy == "deny" {
+		return acp.PermissionOutcome{Outcome: "selected", OptionID: "reject_once"}
+	}
+	return acp.PermissionOutcome{Outcome: "selected", OptionID: "allow_once"}
 }
 
 func (m *Manager) SetLogger(f func(format string, args ...any)) {
@@ -115,6 +127,11 @@ func (m *Manager) Get(ctx context.Context, conversationID string) (*Session, err
 	sessionID, err := m.acp.SessionNew(ctx, m.cwd)
 	if err != nil {
 		return nil, fmt.Errorf("session/new: %w", err)
+	}
+	if m.mode != "" {
+		if err := m.acp.SetConfigOption(ctx, sessionID, "mode", m.mode); err != nil {
+			m.logf("sessions: set mode %q on %s: %v", m.mode, sessionID, err)
+		}
 	}
 	m.convs[conversationID] = entry{SessionID: sessionID, LastUsed: time.Now()}
 	if err := m.saveLocked(); err != nil {

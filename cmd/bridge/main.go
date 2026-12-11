@@ -29,7 +29,7 @@ func main() {
 	}
 	log.Printf("acp agent connected (loadSession=%v)", info.AgentCapabilities.LoadSession)
 
-	mgr, err := sessions.NewManager(client, cfg.StateFile, cfg.SessionTTL, cfg.SessionCWD)
+	mgr, err := sessions.NewManager(client, cfg.StateFile, cfg.SessionTTL, cfg.SessionCWD, cfg.SessionMode, cfg.PermissionPolicy)
 	if err != nil {
 		log.Fatalf("sessions: %v", err)
 	}

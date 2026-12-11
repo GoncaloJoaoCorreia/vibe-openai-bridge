@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/acp"
 )
@@ -23,10 +24,25 @@ type Fake struct {
 	loadedSess   []string
 	configOpts   map[string]map[string]any
 	newCount     atomic.Int64
-	promptScript func(sessionID, text string) []acp.SessionUpdate
-	sendPermission bool
-	permOutcomes chan acp.PermissionOutcome
-	cancelCount  atomic.Int64
+	promptScript    func(sessionID, text string) []acp.SessionUpdate
+	sendPermission  bool
+	blockUntilCancel bool
+	permOutcomes    chan acp.PermissionOutcome
+	cancelCount     atomic.Int64
+	events          []string
+	waitCancel      chan struct{}
+}
+
+func (f *Fake) SetBlockUntilCancel(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blockUntilCancel = v
+}
+
+func (f *Fake) Events() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.events...)
 }
 
 func New(t *testing.T) (*acp.Client, *Fake) {
@@ -60,6 +76,8 @@ func (f *Fake) Prompts(sessionID string) []string {
 	defer f.mu.Unlock()
 	return append([]string{}, f.sessions[sessionID]...)
 }
+
+func (f *Fake) PermOutcomes() <-chan acp.PermissionOutcome { return f.permOutcomes }
 
 func (f *Fake) ForgetSession(sessionID string) {
 	f.mu.Lock()
@@ -137,6 +155,9 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 			Outcome acp.PermissionOutcome `json:"outcome"`
 		}
 		json.Unmarshal(msg.Result, &req)
+		f.mu.Lock()
+		f.events = append(f.events, "perm:"+req.Outcome.Outcome+":"+req.Outcome.OptionID)
+		f.mu.Unlock()
 		f.permOutcomes <- req.Outcome
 		return
 	}
@@ -222,6 +243,11 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 		f.sessions[p.SessionID] = append(f.sessions[p.SessionID], text)
 		script := f.promptScript
 		sendPerm := f.sendPermission
+		block := f.blockUntilCancel
+		if block {
+			f.waitCancel = make(chan struct{})
+		}
+		waitCancel := f.waitCancel
 		f.mu.Unlock()
 		go func() {
 			if sendPerm {
@@ -235,11 +261,23 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 					},
 				})
 				f.write(conn, acp.Message{JSONRPC: "2.0", ID: &permID, Method: "session/request_permission", Params: b})
+				f.mu.Lock()
+				f.events = append(f.events, "perm-req")
+				f.mu.Unlock()
 			}
 			if script != nil {
 				for _, u := range script(p.SessionID, text) {
 					f.notify(conn, "session/update", map[string]any{"sessionId": p.SessionID, "update": u})
 				}
+			}
+			if block {
+				select {
+				case <-waitCancel:
+					f.respond(conn, msg.ID, map[string]any{"stopReason": "cancelled"}, nil)
+				case <-time.After(30 * time.Second):
+					f.respond(conn, msg.ID, map[string]any{"stopReason": "end_turn"}, nil)
+				}
+				return
 			}
 			f.respond(conn, msg.ID, map[string]any{
 				"stopReason": "end_turn",
@@ -252,6 +290,13 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 		}
 		json.Unmarshal(msg.Params, &p)
 		f.cancelCount.Add(1)
+		f.mu.Lock()
+		f.events = append(f.events, "cancel")
+		if f.waitCancel != nil {
+			close(f.waitCancel)
+			f.waitCancel = nil
+		}
+		f.mu.Unlock()
 		f.respond(conn, msg.ID, map[string]any{}, nil)
 	default:
 		f.respond(conn, msg.ID, nil, &acp.RPCError{Code: -32601, Message: "unknown method " + msg.Method})

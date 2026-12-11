@@ -14,7 +14,7 @@ import (
 func newTestManager(t *testing.T, client *acp.Client, ttl time.Duration) (*Manager, string) {
 	t.Helper()
 	statePath := filepath.Join(t.TempDir(), "sessions.json")
-	m, err := NewManager(client, statePath, ttl, t.TempDir())
+	m, err := NewManager(client, statePath, ttl, t.TempDir(), "accept-edits", "allow")
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestRestartResumesViaSessionLoad(t *testing.T) {
 		t.Fatalf("state file not persisted: %v", err)
 	}
 
-	m2, err := NewManager(client, statePath, time.Hour, t.TempDir())
+	m2, err := NewManager(client, statePath, time.Hour, t.TempDir(), "accept-edits", "allow")
 	if err != nil {
 		t.Fatalf("reload manager: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestStaleSessionFallsBackToNew(t *testing.T) {
 		t.Fatalf("turn: %v", err)
 	}
 
-	m2, err := NewManager(client, statePath, time.Hour, t.TempDir())
+	m2, err := NewManager(client, statePath, time.Hour, t.TempDir(), "accept-edits", "allow")
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}
