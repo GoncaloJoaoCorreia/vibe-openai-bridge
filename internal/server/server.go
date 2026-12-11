@@ -22,6 +22,7 @@ type Server struct {
 func New(cfg config.Config, backend *sessions.Manager) *Server {
 	s := &Server{cfg: cfg, backend: backend, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.registerChatRoutes()
 	s.router = s.authMiddleware(s.mux)
 	return s
 }
