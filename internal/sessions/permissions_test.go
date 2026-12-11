@@ -154,7 +154,7 @@ func TestCancelAnswersPendingPermissionBeforeCancel(t *testing.T) {
 
 	loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := client.SessionLoad(loadCtx, sess.ID); err != nil {
+	if err := client.SessionLoad(loadCtx, sess.ID, t.TempDir()); err != nil {
 		t.Fatalf("session store not loadable after cancel (#1221): %v", err)
 	}
 }
