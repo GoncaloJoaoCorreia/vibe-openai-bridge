@@ -9,16 +9,18 @@ import (
 	"strings"
 
 	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/config"
+	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/sessions"
 )
 
 type Server struct {
-	cfg    config.Config
-	mux    *http.ServeMux
-	router http.Handler
+	cfg     config.Config
+	backend *sessions.Manager
+	mux     *http.ServeMux
+	router  http.Handler
 }
 
-func New(cfg config.Config) *Server {
-	s := &Server{cfg: cfg, mux: http.NewServeMux()}
+func New(cfg config.Config, backend *sessions.Manager) *Server {
+	s := &Server{cfg: cfg, backend: backend, mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.router = s.authMiddleware(s.mux)
 	return s
