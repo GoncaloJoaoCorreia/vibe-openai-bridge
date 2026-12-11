@@ -2,11 +2,11 @@
 
 ## Repo
 
-- Repository: `vibe-openai-bridge` — empty at bootstrap; the bridge is being built from scratch.
-- Stack: Python 3, standard library only. No third-party dependencies.
+- Repository: `vibe-openai-bridge` — a localhost-only OpenAI-compatible HTTP bridge over `vibe-acp` (ACP v1).
+- Stack: Go, standard library only. No third-party dependencies. Single static binary.
 - The bridge runs a localhost-only HTTP server (bearer-token auth) that drives a `vibe-acp` subprocess speaking ACP v1 (newline-delimited JSON-RPC 2.0 over stdio).
-- Run: `python3 -m bridge` (configuration via environment variables).
-- Tests: `python3 -m unittest discover -s tests -v`.
+- Run: `go run ./cmd/bridge` or `go build -o bridge ./cmd/bridge` (configuration via environment variables).
+- Tests: `go test ./...`.
 
 ## Conventions
 
