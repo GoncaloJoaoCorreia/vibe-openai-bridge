@@ -148,8 +148,8 @@ func TestChatErrors(t *testing.T) {
 	if rec := postChat(t, h, `{"messages":[{"role":"assistant","content":"hi"}],"conversation_id":"x"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("no user message: got %d, want 400", rec.Code)
 	}
-	if rec := postChat(t, h, `{"messages":[{"role":"user","content":"hi"}],"stream":true}`); rec.Code != http.StatusNotImplemented {
-		t.Fatalf("stream:true before G-166: got %d, want 501", rec.Code)
+	if rec := postChat(t, h, `{"messages":[{"role":"user","content":"hi"}],"stream":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("stream:true: got %d, want 200", rec.Code)
 	}
 	var errBody struct {
 		Error struct {
