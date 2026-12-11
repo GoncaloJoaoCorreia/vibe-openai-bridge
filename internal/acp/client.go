@@ -188,7 +188,7 @@ func (c *Client) readLoop() {
 
 func (c *Client) dispatch(msg Message) {
 	if msg.Method != "" && msg.ID != nil {
-		c.handleAgentRequest(msg)
+		go c.handleAgentRequest(msg)
 		return
 	}
 	if msg.Method != "" {
@@ -246,9 +246,12 @@ func (c *Client) handleAgentRequest(msg Message) {
 		outcome = handler(req)
 	}
 	c.permMu.Lock()
+	_, stillPending := c.permPend[*msg.ID]
 	delete(c.permPend, *msg.ID)
 	c.permMu.Unlock()
-	c.respond(msg.ID, map[string]any{"outcome": outcome}, nil)
+	if stillPending {
+		c.respond(msg.ID, map[string]any{"outcome": outcome}, nil)
+	}
 }
 
 func (c *Client) failAllPending(err error) {

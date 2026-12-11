@@ -22,7 +22,7 @@ func newTestServer(t *testing.T, script func(sessionID, text string) []acp.Sessi
 	if script != nil {
 		fake.SetPromptScript(script)
 	}
-	mgr, err := sessions.NewManager(client, filepath.Join(t.TempDir(), "sessions.json"), time.Hour, t.TempDir())
+	mgr, err := sessions.NewManager(client, filepath.Join(t.TempDir(), "sessions.json"), time.Hour, t.TempDir(), "accept-edits", "allow")
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
