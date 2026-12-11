@@ -10,9 +10,10 @@ class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, config, routes):
+    def __init__(self, config, routes, sessions=None):
         self.config = config
         self.routes = routes
+        self.sessions = sessions
         super().__init__((config.bind, config.port), BridgeHandler)
 
 
@@ -71,5 +72,7 @@ def default_routes():
     return {("GET", "/healthz"): healthz}
 
 
-def create_server(config, routes=None):
-    return BridgeServer(config, routes if routes is not None else default_routes())
+def create_server(config, routes=None, sessions=None):
+    return BridgeServer(
+        config, routes if routes is not None else default_routes(), sessions
+    )
