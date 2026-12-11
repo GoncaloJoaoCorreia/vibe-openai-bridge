@@ -27,7 +27,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("acp initialize: %v", err)
 	}
-	log.Printf("acp agent connected (loadSession=%v)", info.Capabilities.LoadSession)
+	log.Printf("acp agent connected (loadSession=%v)", info.AgentCapabilities.LoadSession)
 
 	mgr, err := sessions.NewManager(client, cfg.StateFile, cfg.SessionTTL, cfg.SessionCWD)
 	if err != nil {

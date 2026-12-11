@@ -162,8 +162,13 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 	case "session/load":
 		var p struct {
 			SessionID string `json:"sessionId"`
+			CWD       string `json:"cwd"`
 		}
 		json.Unmarshal(msg.Params, &p)
+		if p.CWD == "" {
+			f.respond(conn, msg.ID, nil, &acp.RPCError{Code: -32602, Message: "Invalid params: cwd is required"})
+			return
+		}
 		f.mu.Lock()
 		_, known := f.sessions[p.SessionID]
 		if known {
@@ -187,16 +192,20 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 		f.respond(conn, msg.ID, map[string]any{}, nil)
 	case "session/set_config_option":
 		var p struct {
-			SessionID    string `json:"sessionId"`
-			ConfigOption string `json:"configOption"`
-			Value        any    `json:"value"`
+			SessionID string `json:"sessionId"`
+			ConfigID  string `json:"configId"`
+			Value     any    `json:"value"`
 		}
 		json.Unmarshal(msg.Params, &p)
+		if p.ConfigID == "" {
+			f.respond(conn, msg.ID, nil, &acp.RPCError{Code: -32602, Message: "Invalid params: configId is required"})
+			return
+		}
 		f.mu.Lock()
 		if f.configOpts[p.SessionID] == nil {
 			f.configOpts[p.SessionID] = map[string]any{}
 		}
-		f.configOpts[p.SessionID][p.ConfigOption] = p.Value
+		f.configOpts[p.SessionID][p.ConfigID] = p.Value
 		f.mu.Unlock()
 		f.respond(conn, msg.ID, map[string]any{}, nil)
 	case "session/prompt":

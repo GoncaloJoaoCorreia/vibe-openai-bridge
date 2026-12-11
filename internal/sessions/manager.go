@@ -103,7 +103,7 @@ func (m *Manager) Get(ctx context.Context, conversationID string) (*Session, err
 	defer m.mu.Unlock()
 	m.evictIdleLocked(ctx)
 	if e, ok := m.convs[conversationID]; ok {
-		if err := m.acp.SessionLoad(ctx, e.SessionID); err != nil {
+		if err := m.acp.SessionLoad(ctx, e.SessionID, m.cwd); err != nil {
 			m.logf("sessions: session/load %s failed (%v), falling back to session/new", e.SessionID, err)
 		} else {
 			e.LastUsed = time.Now()

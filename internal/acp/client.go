@@ -81,9 +81,9 @@ type PromptResult struct {
 type InitializeResult struct {
 	ProtocolVersion int             `json:"protocolVersion"`
 	AgentInfo       json.RawMessage `json:"agentInfo,omitempty"`
-	Capabilities    struct {
+	AgentCapabilities struct {
 		LoadSession bool `json:"loadSession"`
-	} `json:"capabilities"`
+	} `json:"agentCapabilities"`
 }
 
 type Client struct {
@@ -355,8 +355,8 @@ func (c *Client) SessionNew(ctx context.Context, cwd string) (string, error) {
 	return res.SessionID, nil
 }
 
-func (c *Client) SessionLoad(ctx context.Context, sessionID string) error {
-	return c.call(ctx, "session/load", map[string]any{"sessionId": sessionID}, nil)
+func (c *Client) SessionLoad(ctx context.Context, sessionID, cwd string) error {
+	return c.call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{}}, nil)
 }
 
 func (c *Client) SessionClose(ctx context.Context, sessionID string) error {
@@ -365,7 +365,7 @@ func (c *Client) SessionClose(ctx context.Context, sessionID string) error {
 
 func (c *Client) SetConfigOption(ctx context.Context, sessionID, key string, value any) error {
 	return c.call(ctx, "session/set_config_option", map[string]any{
-		"sessionId": sessionID, "configOption": key, "value": value,
+		"sessionId": sessionID, "configId": key, "value": value,
 	}, nil)
 }
 
