@@ -53,16 +53,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error(), "invalid_request_error", "invalid_body")
 		return
 	}
-	if req.Stream {
-		writeOpenAIError(w, http.StatusNotImplemented, "streaming is not supported yet", "invalid_request_error", "stream_unsupported")
-		return
-	}
 	blocks, err := latestUserBlocks(req.Messages)
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error", "no_user_message")
 		return
 	}
 	conversationID := resolveConversationID(req)
+	if req.Stream {
+		s.handleChatStream(w, r, &req, blocks, conversationID)
+		return
+	}
 
 	done := make(chan struct{})
 	defer close(done)
