@@ -30,7 +30,7 @@ func doRequest(t *testing.T, h http.Handler, method, path, token string) *httpte
 }
 
 func TestHealthzRequiresToken(t *testing.T) {
-	h := New(testConfig()).Handler()
+	h := New(testConfig(), nil).Handler()
 
 	if rec := doRequest(t, h, "GET", "/healthz", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token: got %d, want 401", rec.Code)
@@ -54,7 +54,7 @@ func TestHealthzRequiresToken(t *testing.T) {
 }
 
 func TestAuthAppliesToAllRoutes(t *testing.T) {
-	h := New(testConfig()).Handler()
+	h := New(testConfig(), nil).Handler()
 	for _, path := range []string{"/healthz", "/v1/models", "/v1/chat/completions", "/anything-else"} {
 		if rec := doRequest(t, h, "GET", path, ""); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("GET %s without token: got %d, want 401", path, rec.Code)
@@ -82,7 +82,7 @@ func TestValidateBindAddr(t *testing.T) {
 func TestListenAndServeRefusesNonLoopback(t *testing.T) {
 	cfg := testConfig()
 	cfg.BindAddr = "0.0.0.0"
-	srv := New(cfg)
+	srv := New(cfg, nil)
 	if err := srv.ListenAndServe(); err == nil {
 		t.Fatal("ListenAndServe on 0.0.0.0 should fail")
 	}
