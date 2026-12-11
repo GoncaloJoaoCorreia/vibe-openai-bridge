@@ -52,3 +52,16 @@ All routes require `Authorization: Bearer <BRIDGE_AUTH_TOKEN>`.
 ```sh
 go test ./...
 ```
+
+CI (`.github/workflows/ci.yml`) runs `go vet ./...` and `go test -race -count=1 ./...`
+on every pull request.
+
+A manually triggered `live-vibe-acp` job (`workflow_dispatch`, not run on PRs) runs
+`scripts/live_integration_test.py` against a real `vibe-acp` subprocess. It needs
+the `MISTRAL_API_KEY` repository secret and installs the pinned working combo
+`mistral-vibe==2.9.4` + `mcp==1.30.0`. Run it locally the same way:
+
+```sh
+go build -o bridge ./cmd/bridge
+MISTRAL_API_KEY=... python3 scripts/live_integration_test.py --binary ./bridge --port 18099 --token ci-live-token
+```
