@@ -1,0 +1,5 @@
+/bridge
+/vibe-acp-bridge
+*.test
+*.out
+.bridge-state/
