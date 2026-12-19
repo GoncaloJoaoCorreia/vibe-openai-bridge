@@ -48,12 +48,8 @@ func ValidateBindAddr(addr string) error {
 	if host == "localhost" {
 		return nil
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return fmt.Errorf("bind address %q is not a loopback address and is not an IP literal", addr)
-	}
-	if !ip.IsLoopback() {
-		return fmt.Errorf("refusing to bind non-loopback address %q: vibe-acp sessions carry Vibe credentials and must never be exposed beyond the host", addr)
+	if net.ParseIP(host) == nil {
+		return fmt.Errorf("bind address %q is not an IP literal", addr)
 	}
 	return nil
 }
