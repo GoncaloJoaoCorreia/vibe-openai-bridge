@@ -1,0 +1,20 @@
+services:
+  bridge:
+    build: .
+    image: vibe-openai-bridge:local
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      BRIDGE_BIND_ADDR: 0.0.0.0
+      BRIDGE_PORT: "8080"
+      BRIDGE_AUTH_TOKEN: ${BRIDGE_AUTH_TOKEN:?set BRIDGE_AUTH_TOKEN in .env}
+      BRIDGE_SESSION_CWD: /workspace
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+    volumes:
+      - vibe-home:/home/bridge/.vibe
+      - workspace:/workspace
+
+volumes:
+  vibe-home:
+  workspace:

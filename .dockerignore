@@ -1,0 +1,9 @@
+.git
+.github
+.env
+bridge
+vibe-acp-bridge
+*.test
+*.out
+.bridge-state
+scripts

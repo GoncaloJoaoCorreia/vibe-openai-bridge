@@ -1,13 +1,13 @@
 # vibe-openai-bridge
 
-A localhost-only HTTP bridge that exposes an OpenAI-compatible
+An HTTP bridge that exposes an OpenAI-compatible
 `POST /v1/chat/completions` API (plus `GET /v1/models`) backed by Mistral's
 `vibe-acp` subprocess speaking ACP v1 (newline-delimited JSON-RPC 2.0 over
 stdio). One `vibe-acp` process holds multiple ACP sessions; the bridge maps
 OpenAI conversation ids to ACP sessions.
 
-Pure Go, standard library only. The host still needs `vibe-acp` installed and
-authenticated (e.g. `MISTRAL_API_KEY` in the environment).
+Pure Go, standard library only. Outside Docker, the host still needs `vibe-acp`
+installed and authenticated (e.g. `MISTRAL_API_KEY` in the environment).
 
 ## Build & run
 
@@ -18,11 +18,34 @@ BRIDGE_AUTH_TOKEN=... ./bridge
 
 or directly: `go run ./cmd/bridge`
 
+## Docker
+
+The image bundles the bridge binary and the pinned `vibe-acp`
+(`mistral-vibe==2.9.4` + `mcp==1.30.0`).
+
+```sh
+cp .env.example .env
+docker compose build
+docker compose run -it --rm bridge vibe
+docker compose up -d
+```
+
+Set a strong `BRIDGE_AUTH_TOKEN` in `.env` before starting: the stack publishes
+port 8080 on all interfaces, so the bearer token is the only protection. The
+`vibe` run is a one-time onboarding that saves the Mistral API key to
+`~/.vibe/.env` on the `vibe-home` volume; alternatively set `MISTRAL_API_KEY` in
+`.env` (the onboarding file takes precedence when both are present).
+
+- API: `http://localhost:8080`, also reachable from the LAN.
+- `workspace` volume: the agent's `BRIDGE_SESSION_CWD`; files it creates persist there.
+- Session state is ephemeral: ACP sessions live in the `vibe-acp` child process and do not survive container restarts.
+- Prebuilt images: `ghcr.io/goncalojoaocorreia/vibe-openai-bridge` (`latest` and `vX.Y.Z` tags), published on every release merge to `main`. The package is private; run `docker login ghcr.io` with a GitHub PAT first.
+
 ## Configuration (environment variables)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `BRIDGE_BIND_ADDR` | `127.0.0.1` | Bind address. Must be loopback; anything else is refused at startup. |
+| `BRIDGE_BIND_ADDR` | `127.0.0.1` | Bind address. Must be `localhost` or an IP literal. |
 | `BRIDGE_PORT` | `8080` | Listen port. |
 | `BRIDGE_AUTH_TOKEN` | — | Bearer token required on every route. |
 | `BRIDGE_AUTH_TOKEN_FILE` | — | File to read the bearer token from (used if `BRIDGE_AUTH_TOKEN` is unset). At least one of the two is required. |
