@@ -6,6 +6,8 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
 ### Added
 
 - Docker image, compose stack, and GHCR release workflow
@@ -14,3 +16,4 @@ All notable changes to this project are documented here, following
 
 - Bind addresses no longer restricted to loopback
 - Bump pinned mistral-vibe to 3.2.7 and mcp to 2.3.0
+
