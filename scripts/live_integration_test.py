@@ -2,7 +2,7 @@
 """Live integration test: runs the bridge against a real vibe-acp subprocess.
 
 Requires MISTRAL_API_KEY in the environment and vibe-acp installed
-(pip install "mistral-vibe==2.9.4" "mcp==1.30.0"). Exits non-zero on failure.
+(pip install "mistral-vibe==3.2.7" "mcp==2.3.0"). Exits non-zero on failure.
 """
 
 import argparse

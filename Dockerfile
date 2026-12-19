@@ -6,7 +6,7 @@ COPY internal ./internal
 RUN CGO_ENABLED=0 go build -o /out/bridge ./cmd/bridge
 
 FROM python:3.12-slim
-RUN pip install --no-cache-dir --root-user-action=ignore "mistral-vibe==2.9.4" "mcp==1.30.0"
+RUN pip install --no-cache-dir --root-user-action=ignore "mistral-vibe==3.2.7" "mcp==2.3.0"
 RUN useradd --create-home --uid 1000 bridge && mkdir -p /workspace && chown bridge:bridge /workspace
 COPY --from=build /out/bridge /usr/local/bin/bridge
 USER bridge

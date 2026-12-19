@@ -16,6 +16,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install "mistral-vibe==2.9.4" "mcp==1.30.0"
+      - run: pip install "mistral-vibe==3.2.7" "mcp==2.3.0"
       - run: go build -o bridge ./cmd/bridge
       - run: python3 scripts/live_integration_test.py --binary ./bridge --port 18099 --token ci-live-token

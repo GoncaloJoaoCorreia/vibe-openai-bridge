@@ -21,7 +21,7 @@ or directly: `go run ./cmd/bridge`
 ## Docker
 
 The image bundles the bridge binary and the pinned `vibe-acp`
-(`mistral-vibe==2.9.4` + `mcp==1.30.0`).
+(`mistral-vibe==3.2.7` + `mcp==2.3.0`).
 
 ```sh
 cp .env.example .env
@@ -83,7 +83,7 @@ A manually triggered workflow (`.github/workflows/live-vibe-acp.yml`,
 `workflow_dispatch`, not run on PRs) runs
 `scripts/live_integration_test.py` against a real `vibe-acp` subprocess. It needs
 the `MISTRAL_API_KEY` repository secret and installs the pinned working combo
-`mistral-vibe==2.9.4` + `mcp==1.30.0`. Run it locally the same way:
+`mistral-vibe==3.2.7` + `mcp==2.3.0`. Run it locally the same way:
 
 ```sh
 go build -o bridge ./cmd/bridge

@@ -13,3 +13,4 @@ All notable changes to this project are documented here, following
 ### Changed
 
 - Bind addresses no longer restricted to loopback
+- Bump pinned mistral-vibe to 3.2.7 and mcp to 2.3.0
