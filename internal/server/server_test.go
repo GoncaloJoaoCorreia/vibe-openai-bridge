@@ -63,27 +63,18 @@ func TestAuthAppliesToAllRoutes(t *testing.T) {
 }
 
 func TestValidateBindAddr(t *testing.T) {
-	loopback := []string{"127.0.0.1", "127.0.0.2", "127.1.2.3", "::1", "localhost", "127.0.0.1:8080"}
-	for _, addr := range loopback {
+	valid := []string{"127.0.0.1", "127.0.0.2", "127.1.2.3", "::1", "localhost", "127.0.0.1:8080", "0.0.0.0", "192.168.1.10", "10.0.0.5", "::", "0.0.0.0:8080"}
+	for _, addr := range valid {
 		if err := ValidateBindAddr(addr); err != nil {
 			t.Errorf("ValidateBindAddr(%q) = %v, want nil", addr, err)
 		}
 	}
-	nonLoopback := []string{"0.0.0.0", "192.168.1.10", "10.0.0.5", "::", "example.com", "0.0.0.0:8080"}
-	for _, addr := range nonLoopback {
+	invalid := []string{"example.com"}
+	for _, addr := range invalid {
 		if err := ValidateBindAddr(addr); err == nil {
 			t.Errorf("ValidateBindAddr(%q) = nil, want error", addr)
-		} else if !strings.Contains(err.Error(), "loopback") && !strings.Contains(err.Error(), "not an IP") {
-			t.Errorf("ValidateBindAddr(%q) error should explain loopback refusal, got %v", addr, err)
+		} else if !strings.Contains(err.Error(), "not an IP") {
+			t.Errorf("ValidateBindAddr(%q) error should explain IP literal requirement, got %v", addr, err)
 		}
-	}
-}
-
-func TestListenAndServeRefusesNonLoopback(t *testing.T) {
-	cfg := testConfig()
-	cfg.BindAddr = "0.0.0.0"
-	srv := New(cfg, nil)
-	if err := srv.ListenAndServe(); err == nil {
-		t.Fatal("ListenAndServe on 0.0.0.0 should fail")
 	}
 }

@@ -2,11 +2,12 @@
 
 ## Repo
 
-- Repository: `vibe-openai-bridge` — a localhost-only OpenAI-compatible HTTP bridge over `vibe-acp` (ACP v1).
+- Repository: `vibe-openai-bridge` — an OpenAI-compatible HTTP bridge over `vibe-acp` (ACP v1).
 - Stack: Go, standard library only. No third-party dependencies. Single static binary.
-- The bridge runs a localhost-only HTTP server (bearer-token auth) that drives a `vibe-acp` subprocess speaking ACP v1 (newline-delimited JSON-RPC 2.0 over stdio).
+- The bridge runs an HTTP server (bearer-token auth) that drives a `vibe-acp` subprocess speaking ACP v1 (newline-delimited JSON-RPC 2.0 over stdio).
 - Run: `go run ./cmd/bridge` or `go build -o bridge ./cmd/bridge` (configuration via environment variables).
-- Tests: `go test ./...`.
+- Deployment: `Dockerfile` + `compose.yaml`. CI builds the image on PRs; on merges to `main`, `.github/workflows/release.yml` uses `scripts/release.py` to compute the next SemVer from conventional commits, update `CHANGELOG.md`, tag, and publish `latest` + `vX.Y.Z` to GHCR.
+- Tests: `go test ./...` and `python3 -m unittest discover -s scripts -p 'release_test.py'`.
 
 ## Conventions
 
