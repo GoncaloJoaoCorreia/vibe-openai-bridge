@@ -134,3 +134,41 @@ func TestIdleEvictionClosesSession(t *testing.T) {
 		t.Fatalf("session/close calls = %v, want [%s]", closed, sess.ID)
 	}
 }
+
+func TestPromptStatelessEphemeralSession(t *testing.T) {
+	client, fake := acptest.New(t)
+	defer client.Close()
+	m, statePath := newTestManager(t, client, time.Hour)
+	ctx := context.Background()
+
+	blocks := []acp.ContentBlock{{Type: "text", Text: "System instructions:\nBe helpful.\nhello"}}
+	res, sess, err := m.PromptStateless(ctx, "conv-stateless-1", "", blocks, nil)
+	if err != nil {
+		t.Fatalf("PromptStateless: %v", err)
+	}
+	if res.StopReason != "end_turn" {
+		t.Fatalf("stopReason = %q", res.StopReason)
+	}
+	if n := m.Count(); n != 0 {
+		t.Fatalf("conversations after stateless prompt = %d, want 0 (no persistence)", n)
+	}
+	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+		t.Fatalf("state file should not exist after stateless prompt, got err=%v", err)
+	}
+	closed := fake.Closed()
+	if len(closed) != 1 || closed[0] != sess.ID {
+		t.Fatalf("session/close calls = %v, want [%s]", closed, sess.ID)
+	}
+
+	res2, sess2, err := m.PromptStateless(ctx, "conv-stateless-2", "", blocks, nil)
+	if err != nil {
+		t.Fatalf("second PromptStateless: %v", err)
+	}
+	if sess2.ID == sess.ID {
+		t.Fatal("each stateless prompt should get a fresh session")
+	}
+	if n := fake.NewCount(); n != 2 {
+		t.Fatalf("session/new called %d times, want 2 (one per stateless prompt)", n)
+	}
+	_ = res2
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,6 +235,111 @@ func TestConversationIDFallbacks(t *testing.T) {
 	postChat(t, h, `{"messages":[{"role":"user","content":"d"}]}`)
 	if n := fake.NewCount(); n != 3 {
 		t.Fatalf("fresh UUID per request: session/new called %d times total, want 3", n)
+	}
+}
+
+func TestChatCompletionStatelessFullHistory(t *testing.T) {
+	var capturedText string
+	h, fake := newTestServer(t, func(sessionID, text string) []acp.SessionUpdate {
+		capturedText = text
+		return []acp.SessionUpdate{{SessionUpdate: "agent_message_chunk", Content: &acp.ContentBlock{Type: "text", Text: "ok"}}}
+	})
+	body := `{"messages":[` +
+		`{"role":"system","content":"You are a coach."},` +
+		`{"role":"user","content":"hi"},` +
+		`{"role":"assistant","content":"hello!"},` +
+		`{"role":"user","content":"what is 2+2?"}` +
+		`]}`
+	rec := postChat(t, h, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(capturedText, "System instructions:") {
+		t.Fatalf("prompt missing system instructions: %q", capturedText)
+	}
+	if !strings.Contains(capturedText, "You are a coach.") {
+		t.Fatalf("prompt missing system content: %q", capturedText)
+	}
+	if !strings.Contains(capturedText, "Previous conversation:") {
+		t.Fatalf("prompt missing transcript: %q", capturedText)
+	}
+	if !strings.Contains(capturedText, "user: hi") || !strings.Contains(capturedText, "assistant: hello!") {
+		t.Fatalf("prompt missing transcript turns: %q", capturedText)
+	}
+	if !strings.Contains(capturedText, "what is 2+2?") {
+		t.Fatalf("prompt missing final user message: %q", capturedText)
+	}
+	if n := fake.NewCount(); n != 1 {
+		t.Fatalf("session/new called %d times, want 1", n)
+	}
+	closed := fake.Closed()
+	if len(closed) != 1 {
+		t.Fatalf("session/close calls = %v, want exactly 1 (stateless session closed)", closed)
+	}
+}
+
+func TestChatCompletionStatelessNoStateFile(t *testing.T) {
+	h, _ := newTestServer(t, func(sessionID, text string) []acp.SessionUpdate {
+		return []acp.SessionUpdate{{SessionUpdate: "agent_message_chunk", Content: &acp.ContentBlock{Type: "text", Text: "ok"}}}
+	})
+	rec := postChat(t, h, `{"messages":[{"role":"user","content":"hi"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = postChat(t, h, `{"messages":[{"role":"user","content":"again"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second stateless request: got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestChatCompletionResponseFormatRejected(t *testing.T) {
+	h, fake := newTestServer(t, nil)
+	rec := postChat(t, h, `{"messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("got %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var errBody struct {
+		Error struct {
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if errBody.Error.Code != "unsupported_response_format" {
+		t.Fatalf("error code = %q, want unsupported_response_format: %s", errBody.Error.Code, rec.Body.String())
+	}
+	if !strings.Contains(errBody.Error.Message, "response_format") {
+		t.Fatalf("error message = %q, want it to name response_format", errBody.Error.Message)
+	}
+	if n := fake.NewCount(); n != 0 {
+		t.Fatalf("session/new called %d times, want 0 (rejected before session creation)", n)
+	}
+}
+
+func TestChatCompletionStatelessStreaming(t *testing.T) {
+	var capturedText string
+	h, fake := newTestServer(t, func(sessionID, text string) []acp.SessionUpdate {
+		capturedText = text
+		return []acp.SessionUpdate{{SessionUpdate: "agent_message_chunk", Content: &acp.ContentBlock{Type: "text", Text: "streamed"}}}
+	})
+	body := `{"messages":[` +
+		`{"role":"system","content":"Be terse."},` +
+		`{"role":"user","content":"hello"}` +
+		`],"stream":true}`
+	rec := postChat(t, h, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(capturedText, "System instructions:") || !strings.Contains(capturedText, "Be terse.") {
+		t.Fatalf("stream prompt missing system content: %q", capturedText)
+	}
+	if !strings.HasSuffix(rec.Body.String(), "data: [DONE]\n\n") {
+		t.Fatalf("stream must end with [DONE]")
+	}
+	if len(fake.Closed()) != 1 {
+		t.Fatalf("stateless stream session not closed: %v", fake.Closed())
 	}
 }
 
