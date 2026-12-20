@@ -21,11 +21,12 @@ type chatMessage struct {
 }
 
 type chatRequest struct {
-	Model          string        `json:"model"`
-	Messages       []chatMessage `json:"messages"`
-	Stream         bool          `json:"stream"`
-	User           string        `json:"user"`
-	ConversationID string        `json:"conversation_id"`
+	Model          string          `json:"model"`
+	Messages       []chatMessage   `json:"messages"`
+	Stream         bool            `json:"stream"`
+	User           string          `json:"user"`
+	ConversationID string          `json:"conversation_id"`
+	ResponseFormat json.RawMessage `json:"response_format"`
 }
 
 func (s *Server) registerChatRoutes() {
@@ -95,7 +96,18 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error(), "invalid_request_error", "invalid_body")
 		return
 	}
-	blocks, err := latestUserBlocks(req.Messages)
+	if len(req.ResponseFormat) > 0 {
+		writeOpenAIError(w, http.StatusBadRequest, "response_format is not supported by this bridge", "invalid_request_error", "unsupported_response_format")
+		return
+	}
+	stateless := req.ConversationID == "" && req.User == ""
+	var blocks []acp.ContentBlock
+	var err error
+	if stateless {
+		blocks, err = fullHistoryBlocks(req.Messages)
+	} else {
+		blocks, err = latestUserBlocks(req.Messages)
+	}
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error", "no_user_message")
 		return
@@ -107,7 +119,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Stream {
-		s.handleChatStream(w, r, &req, blocks, conversationID, requestedModel, modelLabel)
+		s.handleChatStream(w, r, &req, blocks, conversationID, requestedModel, modelLabel, stateless)
 		return
 	}
 
@@ -139,7 +151,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	res, sess, err := s.backend.PromptTurn(r.Context(), conversationID, requestedModel, blocks, onUpdate)
+	var res *acp.PromptResult
+	var sess *sessions.Session
+	if stateless {
+		res, sess, err = s.backend.PromptStateless(r.Context(), conversationID, requestedModel, blocks, onUpdate)
+	} else {
+		res, sess, err = s.backend.PromptTurn(r.Context(), conversationID, requestedModel, blocks, onUpdate)
+	}
 	if err != nil {
 		s.writeTurnError(w, err)
 		return
@@ -171,36 +189,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, completion)
-}
-
-func latestUserBlocks(messages []chatMessage) ([]acp.ContentBlock, error) {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role != "user" {
-			continue
-		}
-		switch c := messages[i].Content.(type) {
-		case string:
-			if c == "" {
-				break
-			}
-			return []acp.ContentBlock{{Type: "text", Text: c}}, nil
-		case []any:
-			var blocks []acp.ContentBlock
-			for _, part := range c {
-				pm, ok := part.(map[string]any)
-				if !ok || pm["type"] != "text" {
-					continue
-				}
-				if text, ok := pm["text"].(string); ok && text != "" {
-					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: text})
-				}
-			}
-			if len(blocks) > 0 {
-				return blocks, nil
-			}
-		}
-	}
-	return nil, fmt.Errorf("no user message with text content found")
 }
 
 func resolveConversationID(req chatRequest) string {

@@ -10,6 +10,16 @@ All notable changes to this project are documented here, following
 
 - Pre-create .vibe directory with bridge ownership
 
+## [0.3.0] - 2026-12-20
+
+### Added
+
+- Forward full history for stateless requests
+
+### Changed
+
+- Reject response_format instead of silent drop
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

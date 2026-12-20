@@ -61,11 +61,18 @@ port 8080 on all interfaces, so the bearer token is the only protection. The
 
 * `POST /v1/chat/completions` — OpenAI Chat Completions. `stream: true` returns
   SSE (`text/event-stream`) ending with `data: [DONE]`. Conversation continuity:
-  pass `conversation_id` in the request body, else the `user` field is used, else
-  a fresh UUID is generated per request. Only the latest user message is sent to
-  the ACP session per turn; the ACP session holds the history. Unsupported
-  sampling params (`temperature`, `top_p`, …) are silently dropped. `model`
-  selects the `vibe-acp` model alias (see `GET /v1/models`) via ACP
+  pass `conversation_id` in the request body, else the `user` field is used. When
+  both are present the bridge runs in session mode: only the latest user message
+  is sent to the ACP session per turn, and the ACP session holds the history.
+  When neither `conversation_id` nor `user` is provided the bridge runs in
+  stateless mode: the full message history (system instructions, prior
+  user/assistant turns as a transcript, and the final user message) is forwarded
+  to a fresh ephemeral ACP session that is closed after the response. Stateless
+  sessions are not persisted to the state file. Unsupported sampling params
+  (`temperature`, `top_p`, …) are silently dropped. `response_format` is rejected
+  with `400` (`unsupported_response_format`) — clients that need JSON mode should
+  request it via prompt instructions and validate the response themselves.
+  `model` selects the `vibe-acp` model alias (see `GET /v1/models`) via ACP
   `session/set_config_option`; unknown aliases are rejected with `400`
   (`invalid_model`). When omitted, the session keeps its current model, and
   responses echo the model actually used.

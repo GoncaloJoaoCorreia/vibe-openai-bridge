@@ -51,6 +51,7 @@ type Manager struct {
 
 	mu          sync.Mutex
 	convs       map[string]entry
+	active      map[string]string
 	dirty       bool
 	models      []acp.ConfigOptionValue
 	activeModel string
@@ -66,6 +67,7 @@ func NewManager(client *acp.Client, statePath string, ttl time.Duration, cwd, mo
 		permissionPolicy: permissionPolicy,
 		logf:             log.Printf,
 		convs:            map[string]entry{},
+		active:           map[string]string{},
 	}
 	client.SetPermissionHandler(m.permissionOutcome)
 	if err := m.load(); err != nil {
@@ -197,6 +199,27 @@ func (m *Manager) Model(conversationID string) string {
 	return m.activeModel
 }
 
+func (m *Manager) newSessionLocked(ctx context.Context, model string) (*Session, entry, error) {
+	res, err := m.acp.SessionNew(ctx, m.cwd)
+	if err != nil {
+		return nil, entry{}, fmt.Errorf("session/new: %w", err)
+	}
+	sessionID := res.SessionID
+	e := entry{SessionID: sessionID, LastUsed: time.Now(), Model: m.observeConfigLocked(res.ConfigOptions)}
+	if m.mode != "" {
+		if _, err := m.acp.SetConfigOption(ctx, sessionID, "mode", m.mode); err != nil {
+			m.logf("sessions: set mode %q on %s: %v", m.mode, sessionID, err)
+		}
+	}
+	if err := m.applyModelLocked(ctx, &e, model); err != nil {
+		if closeErr := m.acp.SessionClose(ctx, sessionID); closeErr != nil {
+			m.logf("sessions: session/close %s after model rejection: %v", sessionID, closeErr)
+		}
+		return nil, entry{}, err
+	}
+	return &Session{ID: sessionID, Model: e.Model}, e, nil
+}
+
 func (m *Manager) Get(ctx context.Context, conversationID, model string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -217,28 +240,16 @@ func (m *Manager) Get(ctx context.Context, conversationID, model string) (*Sessi
 			return &Session{ID: e.SessionID, ConversationID: conversationID, Model: e.Model}, nil
 		}
 	}
-	res, err := m.acp.SessionNew(ctx, m.cwd)
+	sess, e, err := m.newSessionLocked(ctx, model)
 	if err != nil {
-		return nil, fmt.Errorf("session/new: %w", err)
-	}
-	sessionID := res.SessionID
-	e := entry{SessionID: sessionID, LastUsed: time.Now(), Model: m.observeConfigLocked(res.ConfigOptions)}
-	if m.mode != "" {
-		if _, err := m.acp.SetConfigOption(ctx, sessionID, "mode", m.mode); err != nil {
-			m.logf("sessions: set mode %q on %s: %v", m.mode, sessionID, err)
-		}
-	}
-	if err := m.applyModelLocked(ctx, &e, model); err != nil {
-		if closeErr := m.acp.SessionClose(ctx, sessionID); closeErr != nil {
-			m.logf("sessions: session/close %s after model rejection: %v", sessionID, closeErr)
-		}
 		return nil, err
 	}
+	sess.ConversationID = conversationID
 	m.convs[conversationID] = e
 	if err := m.saveLocked(); err != nil {
 		m.logf("sessions: persist state: %v", err)
 	}
-	return &Session{ID: sessionID, ConversationID: conversationID, Model: e.Model}, nil
+	return sess, nil
 }
 
 func (m *Manager) PromptTurn(ctx context.Context, conversationID, model string, blocks []acp.ContentBlock, onUpdate func(acp.SessionUpdate)) (*acp.PromptResult, *Session, error) {
@@ -257,14 +268,48 @@ func (m *Manager) PromptTurn(ctx context.Context, conversationID, model string, 
 	return res, sess, nil
 }
 
+func (m *Manager) PromptStateless(ctx context.Context, conversationID, model string, blocks []acp.ContentBlock, onUpdate func(acp.SessionUpdate)) (*acp.PromptResult, *Session, error) {
+	m.mu.Lock()
+	sess, _, err := m.newSessionLocked(ctx, model)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, nil, err
+	}
+	sess.ConversationID = conversationID
+	m.active[conversationID] = sess.ID
+	m.mu.Unlock()
+
+	defer func() {
+		m.mu.Lock()
+		delete(m.active, conversationID)
+		m.mu.Unlock()
+		if err := m.acp.SessionClose(context.Background(), sess.ID); err != nil {
+			m.logf("sessions: session/close %s after stateless prompt: %v", sess.ID, err)
+		}
+	}()
+
+	if onUpdate != nil {
+		defer m.acp.OnUpdate(sess.ID, onUpdate)()
+	}
+	res, err := m.acp.Prompt(context.WithoutCancel(ctx), sess.ID, blocks)
+	if err != nil {
+		return nil, sess, err
+	}
+	return res, sess, nil
+}
+
 func (m *Manager) CancelTurn(ctx context.Context, conversationID string) error {
 	m.mu.Lock()
 	e, ok := m.convs[conversationID]
+	sessionID := e.SessionID
+	if !ok {
+		sessionID, ok = m.active[conversationID]
+	}
 	m.mu.Unlock()
 	if !ok {
 		return nil
 	}
-	return m.acp.Cancel(ctx, e.SessionID)
+	return m.acp.Cancel(ctx, sessionID)
 }
 
 func (m *Manager) touch(conversationID string) {
