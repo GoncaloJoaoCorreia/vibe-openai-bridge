@@ -6,6 +6,8 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-20
+
 ### Fixed
 
 - Pre-create .vibe directory with bridge ownership
