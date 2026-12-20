@@ -144,3 +144,35 @@ func TestStreamDisconnectCancelsTurn(t *testing.T) {
 		t.Fatalf("session/cancel count = %d, want 1 after disconnect", n)
 	}
 }
+
+func TestStreamDisconnectCancelsStatelessTurn(t *testing.T) {
+	h, fake := newTestServer(t, nil)
+	fake.SetBlockUntilCancel(true)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"messages":[{"role":"system","content":"Be helpful."},{"role":"user","content":"block"}],"stream":true}`))
+	req.Header.Set("Authorization", "Bearer test-token")
+	req = req.WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		h.ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stateless stream handler did not return after client disconnect")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for fake.CancelCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := fake.CancelCount(); n != 1 {
+		t.Fatalf("session/cancel count = %d, want 1 after stateless disconnect", n)
+	}
+}

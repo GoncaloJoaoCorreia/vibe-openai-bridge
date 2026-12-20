@@ -13,7 +13,7 @@ import (
 	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/sessions"
 )
 
-func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *chatRequest, blocks []acp.ContentBlock, conversationID, requestedModel, model string) {
+func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *chatRequest, blocks []acp.ContentBlock, conversationID, requestedModel, model string, stateless bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeOpenAIError(w, http.StatusInternalServerError, "streaming unsupported by server", "server_error", "no_flusher")
@@ -97,7 +97,13 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *c
 		}
 	}
 
-	res, _, err := s.backend.PromptTurn(r.Context(), conversationID, requestedModel, blocks, onUpdate)
+	var res *acp.PromptResult
+	var err error
+	if stateless {
+		res, _, err = s.backend.PromptStateless(r.Context(), conversationID, requestedModel, blocks, onUpdate)
+	} else {
+		res, _, err = s.backend.PromptTurn(r.Context(), conversationID, requestedModel, blocks, onUpdate)
+	}
 	if err != nil {
 		errType := "upstream_error"
 		var invalid *sessions.InvalidModelError

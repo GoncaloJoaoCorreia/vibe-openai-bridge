@@ -6,6 +6,14 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Added
+
+- Forward full history for stateless requests
+
+### Changed
+
+- Reject response_format instead of silent drop
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
