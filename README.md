@@ -53,7 +53,7 @@ port 8080 on all interfaces, so the bearer token is the only protection. The
 | `BRIDGE_STATE_FILE` | `~/.vibe-acp-bridge/sessions.json` | Disk persistence for the conversation → ACP session map. |
 | `BRIDGE_SESSION_CWD` | current directory | Working directory passed to `session/new`. |
 | `BRIDGE_SESSION_TTL` | `30m` | Idle TTL for ACP sessions (evicted via `session/close`). `0` disables eviction. |
-| `BRIDGE_MODEL_ID` | `vibe-acp` | Model id advertised by `GET /v1/models` and echoed in completions. |
+| `BRIDGE_MODEL_ID` | `vibe-acp` | Fallback `model` label while the agent has not reported one. |
 | `BRIDGE_SESSION_MODE` | `accept-edits` | Session mode set via `session/set_config_option` after `session/new` (`accept-edits` or `auto-approve`). |
 | `BRIDGE_PERMISSION_POLICY` | `allow` | Fixed answer to every `session/request_permission`: `allow` (`allow_once`) or `deny` (`reject_once`). |
 
@@ -64,8 +64,13 @@ port 8080 on all interfaces, so the bearer token is the only protection. The
   pass `conversation_id` in the request body, else the `user` field is used, else
   a fresh UUID is generated per request. Only the latest user message is sent to
   the ACP session per turn; the ACP session holds the history. Unsupported
-  sampling params (`temperature`, `top_p`, …) are silently dropped.
-* `GET /v1/models` — static list advertising the bridge model id.
+  sampling params (`temperature`, `top_p`, …) are silently dropped. `model`
+  selects the `vibe-acp` model alias (see `GET /v1/models`) via ACP
+  `session/set_config_option`; unknown aliases are rejected with `400`
+  (`invalid_model`). When omitted, the session keeps its current model, and
+  responses echo the model actually used.
+* `GET /v1/models` — the model catalog reported by `vibe-acp` (model aliases
+  as `id`, display names as `name`), fetched on first use and cached.
 * `GET /healthz` — health check (also behind bearer auth).
 
 All routes require `Authorization: Bearer <BRIDGE_AUTH_TOKEN>`.

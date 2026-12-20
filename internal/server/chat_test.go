@@ -41,15 +41,24 @@ func postChat(t *testing.T, h http.Handler, body string) *httptest.ResponseRecor
 	return rec
 }
 
-func TestModelsListsBridgeModel(t *testing.T) {
-	h, _ := newTestServer(t, nil)
+func testCatalog() (string, []acp.ConfigOptionValue) {
+	return "mistral-large", []acp.ConfigOptionValue{
+		{Value: "mistral-large", Name: "Mistral Large", Description: "mistral-large-latest"},
+		{Value: "mistral-small", Name: "Mistral Small", Description: "mistral-small-latest"},
+	}
+}
+
+func getModels(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
+	t.Helper()
 	req := httptest.NewRequest("GET", "/v1/models", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("got %d, want 200", rec.Code)
-	}
+	return rec
+}
+
+func decodeModelIDs(t *testing.T, rec *httptest.ResponseRecorder) []string {
+	t.Helper()
 	var body struct {
 		Object string `json:"object"`
 		Data   []struct {
@@ -59,8 +68,96 @@ func TestModelsListsBridgeModel(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if body.Object != "list" || len(body.Data) != 1 || body.Data[0].ID != "vibe-acp" {
-		t.Fatalf("body = %s", rec.Body.String())
+	if body.Object != "list" {
+		t.Fatalf("object = %q, body = %s", body.Object, rec.Body.String())
+	}
+	ids := make([]string, 0, len(body.Data))
+	for _, m := range body.Data {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
+func TestModelsListsAgentCatalog(t *testing.T) {
+	h, fake := newTestServer(t, nil)
+	current, models := testCatalog()
+	fake.SetModelCatalog(current, models)
+	rec := getModels(t, h)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	ids := decodeModelIDs(t, rec)
+	if len(ids) != 2 || ids[0] != "mistral-large" || ids[1] != "mistral-small" {
+		t.Fatalf("model ids = %v, body = %s", ids, rec.Body.String())
+	}
+	if n := fake.NewCount(); n != 1 {
+		t.Fatalf("catalog fetch created %d sessions, want 1", n)
+	}
+	if rec := getModels(t, h); rec.Code != http.StatusOK {
+		t.Fatalf("second fetch: got %d", rec.Code)
+	}
+	if n := fake.NewCount(); n != 1 {
+		t.Fatalf("cached catalog refetched: session/new called %d times, want 1", n)
+	}
+}
+
+func TestChatCompletionModelSelection(t *testing.T) {
+	h, fake := newTestServer(t, func(sessionID, text string) []acp.SessionUpdate {
+		return []acp.SessionUpdate{{SessionUpdate: "agent_message_chunk", Content: &acp.ContentBlock{Type: "text", Text: "ok"}}}
+	})
+	current, models := testCatalog()
+	fake.SetModelCatalog(current, models)
+
+	rec := postChat(t, h, `{"model":"mistral-small","messages":[{"role":"user","content":"hi"}],"conversation_id":"c-model"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+	}
+	var completion struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &completion); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if completion.Model != "mistral-small" {
+		t.Fatalf("model = %q, want mistral-small", completion.Model)
+	}
+
+	rec = postChat(t, h, `{"messages":[{"role":"user","content":"again"}],"conversation_id":"c-model"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second turn: got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &completion); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if completion.Model != "mistral-small" {
+		t.Fatalf("model after model-less turn = %q, want mistral-small to stick", completion.Model)
+	}
+}
+
+func TestChatCompletionInvalidModel(t *testing.T) {
+	h, fake := newTestServer(t, nil)
+	current, models := testCatalog()
+	fake.SetModelCatalog(current, models)
+	if rec := getModels(t, h); rec.Code != http.StatusOK {
+		t.Fatalf("catalog fetch: got %d", rec.Code)
+	}
+	rec := postChat(t, h, `{"model":"no-such-model","messages":[{"role":"user","content":"hi"}],"conversation_id":"c-bad"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("got %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var errBody struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if errBody.Error.Code != "invalid_model" {
+		t.Fatalf("error code = %q, body = %s", errBody.Error.Code, rec.Body.String())
+	}
+	if n := fake.NewCount(); n != 1 {
+		t.Fatalf("invalid model created sessions: session/new called %d times, want only the catalog fetch", n)
 	}
 }
 
@@ -76,9 +173,9 @@ func TestChatCompletionSingleTurn(t *testing.T) {
 		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
 	}
 	var completion struct {
-		Object   string `json:"object"`
-		Model    string `json:"model"`
-		Choices  []struct {
+		Object  string `json:"object"`
+		Model   string `json:"model"`
+		Choices []struct {
 			Message struct {
 				Role    string `json:"role"`
 				Content string `json:"content"`

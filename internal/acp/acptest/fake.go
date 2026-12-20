@@ -16,21 +16,50 @@ import (
 type Fake struct {
 	t *testing.T
 
-	mu           sync.Mutex
-	writeMu      sync.Mutex
-	conn         net.Conn
-	sessions     map[string][]string
-	closedSess   []string
-	loadedSess   []string
-	configOpts   map[string]map[string]any
-	newCount     atomic.Int64
-	promptScript    func(sessionID, text string) []acp.SessionUpdate
-	sendPermission  bool
+	mu               sync.Mutex
+	writeMu          sync.Mutex
+	conn             net.Conn
+	sessions         map[string][]string
+	closedSess       []string
+	loadedSess       []string
+	configOpts       map[string]map[string]any
+	newCount         atomic.Int64
+	promptScript     func(sessionID, text string) []acp.SessionUpdate
+	sendPermission   bool
 	blockUntilCancel bool
-	permOutcomes    chan acp.PermissionOutcome
-	cancelCount     atomic.Int64
-	events          []string
-	waitCancel      chan struct{}
+	permOutcomes     chan acp.PermissionOutcome
+	cancelCount      atomic.Int64
+	events           []string
+	waitCancel       chan struct{}
+	models           []acp.ConfigOptionValue
+	currentModel     string
+}
+
+func (f *Fake) SetModelCatalog(current string, models []acp.ConfigOptionValue) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.currentModel = current
+	f.models = models
+}
+
+func (f *Fake) modelConfigOptions(sessionID string) []any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.models) == 0 {
+		return []any{}
+	}
+	current := f.currentModel
+	if v, ok := f.configOpts[sessionID]["model"].(string); ok && v != "" {
+		current = v
+	}
+	options := make([]any, 0, len(f.models))
+	for _, m := range f.models {
+		options = append(options, map[string]any{"value": m.Value, "name": m.Name, "description": m.Description})
+	}
+	return []any{map[string]any{
+		"id": "model", "name": "Model", "type": "select",
+		"currentValue": current, "options": options,
+	}}
 }
 
 func (f *Fake) SetBlockUntilCancel(v bool) {
@@ -178,7 +207,7 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 		f.sessions[id] = nil
 		f.mu.Unlock()
 		f.respond(conn, msg.ID, map[string]any{
-			"sessionId": id, "configOptions": []any{}, "models": []any{}, "modes": []any{},
+			"sessionId": id, "configOptions": f.modelConfigOptions(id), "modes": []any{},
 		}, nil)
 	case "session/load":
 		var p struct {
@@ -197,7 +226,7 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 		}
 		f.mu.Unlock()
 		if known {
-			f.respond(conn, msg.ID, map[string]any{"configOptions": []any{}}, nil)
+			f.respond(conn, msg.ID, map[string]any{"configOptions": f.modelConfigOptions(p.SessionID)}, nil)
 		} else {
 			f.respond(conn, msg.ID, nil, &acp.RPCError{Code: -32602, Message: "unknown session: " + p.SessionID})
 		}
@@ -226,12 +255,26 @@ func (f *Fake) handle(conn net.Conn, msg acp.Message) {
 		if f.configOpts[p.SessionID] == nil {
 			f.configOpts[p.SessionID] = map[string]any{}
 		}
+		if p.ConfigID == "model" && len(f.models) > 0 {
+			value, _ := p.Value.(string)
+			valid := false
+			for _, m := range f.models {
+				if m.Value == value {
+					valid = true
+				}
+			}
+			if !valid {
+				f.mu.Unlock()
+				f.respond(conn, msg.ID, nil, &acp.RPCError{Code: -32602, Message: "unknown model: " + value})
+				return
+			}
+		}
 		f.configOpts[p.SessionID][p.ConfigID] = p.Value
 		f.mu.Unlock()
-		f.respond(conn, msg.ID, map[string]any{}, nil)
+		f.respond(conn, msg.ID, map[string]any{"configOptions": f.modelConfigOptions(p.SessionID)}, nil)
 	case "session/prompt":
 		var p struct {
-			SessionID string            `json:"sessionId"`
+			SessionID string             `json:"sessionId"`
 			Prompt    []acp.ContentBlock `json:"prompt"`
 		}
 		json.Unmarshal(msg.Params, &p)
