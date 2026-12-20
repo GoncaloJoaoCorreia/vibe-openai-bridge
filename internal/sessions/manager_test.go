@@ -28,14 +28,14 @@ func TestTwoTurnsSameConversationOneSession(t *testing.T) {
 	ctx := context.Background()
 
 	blocks := []acp.ContentBlock{{Type: "text", Text: "hello"}}
-	res1, sess1, err := m.PromptTurn(ctx, "conv-1", blocks, nil)
+	res1, sess1, err := m.PromptTurn(ctx, "conv-1", "", blocks, nil)
 	if err != nil {
 		t.Fatalf("turn 1: %v", err)
 	}
 	if res1.StopReason != "end_turn" {
 		t.Fatalf("stopReason = %q", res1.StopReason)
 	}
-	_, sess2, err := m.PromptTurn(ctx, "conv-1", []acp.ContentBlock{{Type: "text", Text: "again"}}, nil)
+	_, sess2, err := m.PromptTurn(ctx, "conv-1", "", []acp.ContentBlock{{Type: "text", Text: "again"}}, nil)
 	if err != nil {
 		t.Fatalf("turn 2: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestRestartResumesViaSessionLoad(t *testing.T) {
 	m, statePath := newTestManager(t, client, time.Hour)
 	ctx := context.Background()
 
-	_, sess, err := m.PromptTurn(ctx, "conv-1", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
+	_, sess, err := m.PromptTurn(ctx, "conv-1", "", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatalf("turn: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestRestartResumesViaSessionLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload manager: %v", err)
 	}
-	_, sess2, err := m2.PromptTurn(ctx, "conv-1", []acp.ContentBlock{{Type: "text", Text: "back"}}, nil)
+	_, sess2, err := m2.PromptTurn(ctx, "conv-1", "", []acp.ContentBlock{{Type: "text", Text: "back"}}, nil)
 	if err != nil {
 		t.Fatalf("turn after restart: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestStaleSessionFallsBackToNew(t *testing.T) {
 	m, statePath := newTestManager(t, client, time.Hour)
 	ctx := context.Background()
 
-	_, sess, err := m.PromptTurn(ctx, "conv-1", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
+	_, sess, err := m.PromptTurn(ctx, "conv-1", "", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatalf("turn: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestStaleSessionFallsBackToNew(t *testing.T) {
 	}
 	fake.ForgetSession(sess.ID)
 
-	_, sess2, err := m2.PromptTurn(ctx, "conv-1", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
+	_, sess2, err := m2.PromptTurn(ctx, "conv-1", "", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatalf("turn with stale session: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestIdleEvictionClosesSession(t *testing.T) {
 	m, _ := newTestManager(t, client, 50*time.Millisecond)
 	ctx := context.Background()
 
-	_, sess, err := m.PromptTurn(ctx, "conv-1", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
+	_, sess, err := m.PromptTurn(ctx, "conv-1", "", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatalf("turn: %v", err)
 	}

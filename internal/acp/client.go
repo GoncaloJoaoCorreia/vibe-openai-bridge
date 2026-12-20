@@ -78,9 +78,40 @@ type PromptResult struct {
 	Usage      *Usage `json:"usage,omitempty"`
 }
 
+type ConfigOptionValue struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type ConfigOption struct {
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Type         string              `json:"type"`
+	CurrentValue json.RawMessage     `json:"currentValue,omitempty"`
+	Options      []ConfigOptionValue `json:"options,omitempty"`
+}
+
+func (o ConfigOption) CurrentString() string {
+	var s string
+	if err := json.Unmarshal(o.CurrentValue, &s); err != nil {
+		return ""
+	}
+	return s
+}
+
+func ModelConfigOption(options []ConfigOption) (ConfigOption, bool) {
+	for _, o := range options {
+		if o.ID == "model" && o.Type == "select" {
+			return o, true
+		}
+	}
+	return ConfigOption{}, false
+}
+
 type InitializeResult struct {
-	ProtocolVersion int             `json:"protocolVersion"`
-	AgentInfo       json.RawMessage `json:"agentInfo,omitempty"`
+	ProtocolVersion   int             `json:"protocolVersion"`
+	AgentInfo         json.RawMessage `json:"agentInfo,omitempty"`
 	AgentCapabilities struct {
 		LoadSession bool `json:"loadSession"`
 	} `json:"agentCapabilities"`
@@ -210,8 +241,8 @@ func (c *Client) dispatch(msg Message) {
 
 func (c *Client) handleSessionUpdate(params json.RawMessage) {
 	var p struct {
-		SessionID string          `json:"sessionId"`
-		Update    SessionUpdate   `json:"update"`
+		SessionID string        `json:"sessionId"`
+		Update    SessionUpdate `json:"update"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return
@@ -347,29 +378,46 @@ func (c *Client) Initialize(ctx context.Context) (*InitializeResult, error) {
 	return &res, nil
 }
 
-func (c *Client) SessionNew(ctx context.Context, cwd string) (string, error) {
-	var res struct {
-		SessionID string `json:"sessionId"`
-	}
-	err := c.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &res)
-	if err != nil {
-		return "", err
-	}
-	return res.SessionID, nil
+type NewSessionResult struct {
+	SessionID     string         `json:"sessionId"`
+	ConfigOptions []ConfigOption `json:"configOptions"`
 }
 
-func (c *Client) SessionLoad(ctx context.Context, sessionID, cwd string) error {
-	return c.call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{}}, nil)
+func (c *Client) SessionNew(ctx context.Context, cwd string) (*NewSessionResult, error) {
+	var res NewSessionResult
+	err := c.call(ctx, "session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &res)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *Client) SessionLoad(ctx context.Context, sessionID, cwd string) ([]ConfigOption, error) {
+	var res struct {
+		ConfigOptions []ConfigOption `json:"configOptions"`
+	}
+	err := c.call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{}}, &res)
+	if err != nil {
+		return nil, err
+	}
+	return res.ConfigOptions, nil
 }
 
 func (c *Client) SessionClose(ctx context.Context, sessionID string) error {
 	return c.call(ctx, "session/close", map[string]any{"sessionId": sessionID}, nil)
 }
 
-func (c *Client) SetConfigOption(ctx context.Context, sessionID, key string, value any) error {
-	return c.call(ctx, "session/set_config_option", map[string]any{
+func (c *Client) SetConfigOption(ctx context.Context, sessionID, key string, value any) ([]ConfigOption, error) {
+	var res struct {
+		ConfigOptions []ConfigOption `json:"configOptions"`
+	}
+	err := c.call(ctx, "session/set_config_option", map[string]any{
 		"sessionId": sessionID, "configId": key, "value": value,
-	}, nil)
+	}, &res)
+	if err != nil {
+		return nil, err
+	}
+	return res.ConfigOptions, nil
 }
 
 func (c *Client) Prompt(ctx context.Context, sessionID string, blocks []ContentBlock) (*PromptResult, error) {

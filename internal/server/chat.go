@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/acp"
+	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/sessions"
 )
 
 type chatMessage struct {
@@ -32,15 +34,55 @@ func (s *Server) registerChatRoutes() {
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	if s.backend == nil {
+		writeOpenAIError(w, http.StatusServiceUnavailable, "backend not configured", "server_error", "backend_unavailable")
+		return
+	}
+	models := s.backend.Models()
+	if len(models) == 0 {
+		if err := s.backend.RefreshModels(r.Context()); err != nil {
+			writeOpenAIError(w, http.StatusBadGateway, "model catalog unavailable: "+err.Error(), "upstream_error", "model_catalog_unavailable")
+			return
+		}
+		models = s.backend.Models()
+	}
+	data := make([]map[string]any, 0, len(models))
+	for _, m := range models {
+		entry := map[string]any{
+			"id":       m.Value,
+			"object":   "model",
+			"created":  0,
+			"owned_by": "vibe",
+		}
+		if m.Name != "" {
+			entry["name"] = m.Name
+		}
+		data = append(data, entry)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"object": "list",
-		"data": []map[string]any{{
-			"id":      s.cfg.ModelID,
-			"object":  "model",
-			"created": 0,
-			"owned_by": "vibe",
-		}},
+		"data":   data,
 	})
+}
+
+func (s *Server) resolveModel(reqModel, conversationID string) (requested, label string) {
+	label = reqModel
+	if label == "" && s.backend != nil {
+		label = s.backend.Model(conversationID)
+	}
+	if label == "" {
+		label = s.cfg.ModelID
+	}
+	return reqModel, label
+}
+
+func (s *Server) writeTurnError(w http.ResponseWriter, err error) {
+	var invalid *sessions.InvalidModelError
+	if errors.As(err, &invalid) {
+		writeOpenAIError(w, http.StatusBadRequest, err.Error(), "invalid_request_error", "invalid_model")
+		return
+	}
+	writeOpenAIError(w, http.StatusBadGateway, "acp prompt failed: "+err.Error(), "upstream_error", "prompt_failed")
 }
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +101,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conversationID := resolveConversationID(req)
+	requestedModel, modelLabel := s.resolveModel(req.Model, conversationID)
+	if requestedModel != "" && !s.backend.HasModel(requestedModel) {
+		writeOpenAIError(w, http.StatusBadRequest, fmt.Sprintf("unknown model %q", requestedModel), "invalid_request_error", "invalid_model")
+		return
+	}
 	if req.Stream {
-		s.handleChatStream(w, r, &req, blocks, conversationID)
+		s.handleChatStream(w, r, &req, blocks, conversationID, requestedModel, modelLabel)
 		return
 	}
 
@@ -92,18 +139,18 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	res, _, err := s.backend.PromptTurn(r.Context(), conversationID, blocks, onUpdate)
+	res, sess, err := s.backend.PromptTurn(r.Context(), conversationID, requestedModel, blocks, onUpdate)
 	if err != nil {
-		writeOpenAIError(w, http.StatusBadGateway, "acp prompt failed: "+err.Error(), "upstream_error", "prompt_failed")
+		s.writeTurnError(w, err)
 		return
 	}
 	if res.Usage != nil {
 		usage = res.Usage
 	}
 
-	model := req.Model
-	if model == "" {
-		model = s.cfg.ModelID
+	model := modelLabel
+	if sess.Model != "" {
+		model = sess.Model
 	}
 	completion := map[string]any{
 		"id":      "chatcmpl-" + newID(),

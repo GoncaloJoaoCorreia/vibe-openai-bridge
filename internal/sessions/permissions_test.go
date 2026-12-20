@@ -25,7 +25,7 @@ func TestSessionModeSetAfterNew(t *testing.T) {
 	m := newPolicyManager(t, client, "allow")
 	ctx := context.Background()
 
-	_, sess, err := m.PromptTurn(ctx, "conv-mode", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
+	_, sess, err := m.PromptTurn(ctx, "conv-mode", "", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatalf("turn: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestPermissionPolicyAllow(t *testing.T) {
 	fake.SetSendPermission(true)
 	m := newPolicyManager(t, client, "allow")
 
-	res, _, err := m.PromptTurn(context.Background(), "conv-allow", []acp.ContentBlock{{Type: "text", Text: "do it"}}, nil)
+	res, _, err := m.PromptTurn(context.Background(), "conv-allow", "", []acp.ContentBlock{{Type: "text", Text: "do it"}}, nil)
 	if err != nil {
 		t.Fatalf("approval-gated turn hung or failed: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestPermissionPolicyDeny(t *testing.T) {
 	fake.SetSendPermission(true)
 	m := newPolicyManager(t, client, "deny")
 
-	if _, _, err := m.PromptTurn(context.Background(), "conv-deny", []acp.ContentBlock{{Type: "text", Text: "do it"}}, nil); err != nil {
+	if _, _, err := m.PromptTurn(context.Background(), "conv-deny", "", []acp.ContentBlock{{Type: "text", Text: "do it"}}, nil); err != nil {
 		t.Fatalf("turn failed: %v", err)
 	}
 	select {
@@ -82,7 +82,7 @@ func TestCancelAnswersPendingPermissionBeforeCancel(t *testing.T) {
 	m := newPolicyManager(t, client, "allow")
 	ctx := context.Background()
 
-	_, sess, err := m.PromptTurn(ctx, "conv-cancel", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
+	_, sess, err := m.PromptTurn(ctx, "conv-cancel", "", []acp.ContentBlock{{Type: "text", Text: "hi"}}, nil)
 	if err != nil {
 		t.Fatalf("turn: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestCancelAnswersPendingPermissionBeforeCancel(t *testing.T) {
 
 	promptDone := make(chan error, 1)
 	go func() {
-		res, _, err := m.PromptTurn(ctx, "conv-cancel", []acp.ContentBlock{{Type: "text", Text: "block me"}}, nil)
+		res, _, err := m.PromptTurn(ctx, "conv-cancel", "", []acp.ContentBlock{{Type: "text", Text: "block me"}}, nil)
 		if err == nil && res.StopReason != "cancelled" {
 			err = errWrongStopReason(res.StopReason)
 		}
@@ -154,7 +154,7 @@ func TestCancelAnswersPendingPermissionBeforeCancel(t *testing.T) {
 
 	loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := client.SessionLoad(loadCtx, sess.ID, t.TempDir()); err != nil {
+	if _, err := client.SessionLoad(loadCtx, sess.ID, t.TempDir()); err != nil {
 		t.Fatalf("session store not loadable after cancel (#1221): %v", err)
 	}
 }

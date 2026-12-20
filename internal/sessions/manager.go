@@ -16,7 +16,19 @@ import (
 type entry struct {
 	SessionID string    `json:"session_id"`
 	LastUsed  time.Time `json:"last_used"`
+	Model     string    `json:"model,omitempty"`
 }
+
+type InvalidModelError struct {
+	Model string
+	Err   error
+}
+
+func (e *InvalidModelError) Error() string {
+	return fmt.Sprintf("model %q rejected by agent: %v", e.Model, e.Err)
+}
+
+func (e *InvalidModelError) Unwrap() error { return e.Err }
 
 type stateFile struct {
 	Conversations map[string]entry `json:"conversations"`
@@ -25,6 +37,7 @@ type stateFile struct {
 type Session struct {
 	ID             string
 	ConversationID string
+	Model          string
 }
 
 type Manager struct {
@@ -36,9 +49,11 @@ type Manager struct {
 	permissionPolicy string
 	logf             func(format string, args ...any)
 
-	mu    sync.Mutex
-	convs map[string]entry
-	dirty bool
+	mu          sync.Mutex
+	convs       map[string]entry
+	dirty       bool
+	models      []acp.ConfigOptionValue
+	activeModel string
 }
 
 func NewManager(client *acp.Client, statePath string, ttl time.Duration, cwd, mode, permissionPolicy string) (*Manager, error) {
@@ -110,38 +125,124 @@ func (m *Manager) saveLocked() error {
 	return nil
 }
 
-func (m *Manager) Get(ctx context.Context, conversationID string) (*Session, error) {
+func (m *Manager) observeConfigLocked(options []acp.ConfigOption) string {
+	opt, ok := acp.ModelConfigOption(options)
+	if !ok {
+		return ""
+	}
+	m.models = append([]acp.ConfigOptionValue{}, opt.Options...)
+	m.activeModel = opt.CurrentString()
+	return m.activeModel
+}
+
+func (m *Manager) applyModelLocked(ctx context.Context, e *entry, requested string) error {
+	if requested == "" || requested == e.Model {
+		return nil
+	}
+	options, err := m.acp.SetConfigOption(ctx, e.SessionID, "model", requested)
+	if err != nil {
+		return &InvalidModelError{Model: requested, Err: err}
+	}
+	if current := m.observeConfigLocked(options); current != "" {
+		e.Model = current
+	} else {
+		e.Model = requested
+	}
+	return nil
+}
+
+func (m *Manager) Models() []acp.ConfigOptionValue {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]acp.ConfigOptionValue{}, m.models...)
+}
+
+func (m *Manager) HasModel(value string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.models) == 0 {
+		return true
+	}
+	for _, model := range m.models {
+		if model.Value == value {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) RefreshModels(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.models) > 0 {
+		return nil
+	}
+	res, err := m.acp.SessionNew(ctx, m.cwd)
+	if err != nil {
+		return fmt.Errorf("session/new: %w", err)
+	}
+	m.observeConfigLocked(res.ConfigOptions)
+	if err := m.acp.SessionClose(ctx, res.SessionID); err != nil {
+		m.logf("sessions: session/close %s after catalog fetch: %v", res.SessionID, err)
+	}
+	return nil
+}
+
+func (m *Manager) Model(conversationID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.convs[conversationID]; ok && e.Model != "" {
+		return e.Model
+	}
+	return m.activeModel
+}
+
+func (m *Manager) Get(ctx context.Context, conversationID, model string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.evictIdleLocked(ctx)
 	if e, ok := m.convs[conversationID]; ok {
-		if err := m.acp.SessionLoad(ctx, e.SessionID, m.cwd); err != nil {
+		if options, err := m.acp.SessionLoad(ctx, e.SessionID, m.cwd); err != nil {
 			m.logf("sessions: session/load %s failed (%v), falling back to session/new", e.SessionID, err)
 		} else {
+			if current := m.observeConfigLocked(options); current != "" {
+				e.Model = current
+			}
+			if err := m.applyModelLocked(ctx, &e, model); err != nil {
+				return nil, err
+			}
 			e.LastUsed = time.Now()
 			m.convs[conversationID] = e
 			_ = m.saveLocked()
-			return &Session{ID: e.SessionID, ConversationID: conversationID}, nil
+			return &Session{ID: e.SessionID, ConversationID: conversationID, Model: e.Model}, nil
 		}
 	}
-	sessionID, err := m.acp.SessionNew(ctx, m.cwd)
+	res, err := m.acp.SessionNew(ctx, m.cwd)
 	if err != nil {
 		return nil, fmt.Errorf("session/new: %w", err)
 	}
+	sessionID := res.SessionID
+	e := entry{SessionID: sessionID, LastUsed: time.Now(), Model: m.observeConfigLocked(res.ConfigOptions)}
 	if m.mode != "" {
-		if err := m.acp.SetConfigOption(ctx, sessionID, "mode", m.mode); err != nil {
+		if _, err := m.acp.SetConfigOption(ctx, sessionID, "mode", m.mode); err != nil {
 			m.logf("sessions: set mode %q on %s: %v", m.mode, sessionID, err)
 		}
 	}
-	m.convs[conversationID] = entry{SessionID: sessionID, LastUsed: time.Now()}
+	if err := m.applyModelLocked(ctx, &e, model); err != nil {
+		if closeErr := m.acp.SessionClose(ctx, sessionID); closeErr != nil {
+			m.logf("sessions: session/close %s after model rejection: %v", sessionID, closeErr)
+		}
+		return nil, err
+	}
+	m.convs[conversationID] = e
 	if err := m.saveLocked(); err != nil {
 		m.logf("sessions: persist state: %v", err)
 	}
-	return &Session{ID: sessionID, ConversationID: conversationID}, nil
+	return &Session{ID: sessionID, ConversationID: conversationID, Model: e.Model}, nil
 }
 
-func (m *Manager) PromptTurn(ctx context.Context, conversationID string, blocks []acp.ContentBlock, onUpdate func(acp.SessionUpdate)) (*acp.PromptResult, *Session, error) {
-	sess, err := m.Get(ctx, conversationID)
+func (m *Manager) PromptTurn(ctx context.Context, conversationID, model string, blocks []acp.ContentBlock, onUpdate func(acp.SessionUpdate)) (*acp.PromptResult, *Session, error) {
+	sess, err := m.Get(ctx, conversationID, model)
 	if err != nil {
 		return nil, nil, err
 	}

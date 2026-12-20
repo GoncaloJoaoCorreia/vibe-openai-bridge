@@ -3,15 +3,17 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"time"
 
 	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/acp"
+	"github.com/GoncaloJoaoCorreia/vibe-openai-bridge/internal/sessions"
 )
 
-func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *chatRequest, blocks []acp.ContentBlock, conversationID string) {
+func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *chatRequest, blocks []acp.ContentBlock, conversationID, requestedModel, model string) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeOpenAIError(w, http.StatusInternalServerError, "streaming unsupported by server", "server_error", "no_flusher")
@@ -22,10 +24,6 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *c
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	model := req.Model
-	if model == "" {
-		model = s.cfg.ModelID
-	}
 	created := time.Now().Unix()
 	chunkID := "chatcmpl-" + newID()
 
@@ -79,18 +77,18 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *c
 				args = string(u.RawInput)
 			}
 			writeChunk(baseChunk(map[string]any{"tool_calls": []map[string]any{{
-				"index": 0,
-				"id":    u.ToolCallID,
-				"type":  "function",
+				"index":    0,
+				"id":       u.ToolCallID,
+				"type":     "function",
 				"function": map[string]any{"name": name, "arguments": args},
 			}}}))
 		case "tool_call_update":
 			writeChunk(baseChunk(map[string]any{"tool_calls": []map[string]any{{
-				"index":  0,
-				"id":     u.ToolCallID,
-				"type":   "function",
+				"index":    0,
+				"id":       u.ToolCallID,
+				"type":     "function",
 				"function": map[string]any{"name": toolName(u)},
-				"status": u.Status,
+				"status":   u.Status,
 			}}}))
 		case "usage_update":
 			if u.Usage != nil {
@@ -99,15 +97,20 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, req *c
 		}
 	}
 
-	res, _, err := s.backend.PromptTurn(r.Context(), conversationID, blocks, onUpdate)
+	res, _, err := s.backend.PromptTurn(r.Context(), conversationID, requestedModel, blocks, onUpdate)
 	if err != nil {
+		errType := "upstream_error"
+		var invalid *sessions.InvalidModelError
+		if errors.As(err, &invalid) {
+			errType = "invalid_request_error"
+		}
 		writeChunk(map[string]any{
 			"id":      chunkID,
 			"object":  "chat.completion.chunk",
 			"created": created,
 			"model":   model,
 			"choices": []map[string]any{{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
-			"error":   map[string]any{"message": "acp prompt failed: " + err.Error(), "type": "upstream_error"},
+			"error":   map[string]any{"message": "acp prompt failed: " + err.Error(), "type": errType},
 		})
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		flusher.Flush()
